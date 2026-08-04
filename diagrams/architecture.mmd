@@ -1,0 +1,32 @@
+flowchart TD
+    CSV["data/songs.csv"]
+    Main["src/main.py\n(CLI entry point)"]
+    Load["load_songs()"]
+    Prefs["user_prefs\n(genre, mood, energy, likes_acoustic)"]
+    Score["score_song()\nadditive scoring:\ngenre + mood + energy + acousticness"]
+    Rank["recommend_songs()\ntop-k ranking"]
+    Output["Terminal output\n(ranked list + explanations)"]
+
+    CSV --> Load
+    Load --> Main
+    Prefs --> Main
+    Main --> Score
+    Score --> Rank
+    Rank --> Output
+
+    subgraph RAG["src/rag.py — RAG Assistant"]
+        Query["User question\n(--ask QUESTION)"]
+        Retrieve["retrieve_relevant_songs()\npreference score + keyword match\nagainst the catalog"]
+        Context["format_context()\nbuilds grounded context block\nfrom retrieved songs"]
+        Prompt["build_prompt()\nembeds context + question\ninto the LLM prompt"]
+        LLM["Anthropic API\n(claude-sonnet-5)\ngenerates answer using\nONLY the retrieved songs"]
+    end
+
+    Load --> Retrieve
+    Query --> Retrieve
+    Retrieve --> Context
+    Context --> Prompt
+    Prompt --> LLM
+    LLM --> Answer["Grounded natural-language answer\n(printed in terminal)"]
+    Main --> Query
+    Answer --> Output

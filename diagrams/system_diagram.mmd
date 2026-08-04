@@ -1,0 +1,50 @@
+flowchart TD
+    subgraph INPUT["Input"]
+        CSV["data/songs.csv\n(song catalog)"]
+        Prefs["user_prefs\n(genre, mood, energy, likes_acoustic)"]
+        Question["--ask QUESTION\n(free-text user question)"]
+    end
+
+    subgraph PROCESS["Process"]
+        Loader["Loader\nload_songs()\nparses CSV, skips malformed rows"]
+        Scorer["Scorer\nscore_song() / recommend_songs()\nrule-based top-k ranking"]
+        Retriever["Retriever\nretrieve_relevant_songs()\npreference score + keyword match"]
+        Agent["Agent\nbuild_prompt() + generate_rag_response()\ncalls Anthropic LLM, grounded\nstrictly in retrieved songs"]
+    end
+
+    subgraph EVAL["Evaluator / Tester"]
+        Tests["Automated tests\ntests/test_recommender.py (pytest)\nverifies scoring & ranking logic"]
+        Guards["Guardrails\ntry/except on file I/O + API calls\nempty-result & auth/rate-limit handling"]
+        Logs["Logging\nlogs/app.log\nrecords retrievals, errors, fallbacks"]
+    end
+
+    subgraph HUMAN["Human-in-the-loop"]
+        DevReview["Developer review\nreads logs/app.log + demo-mode output\nbefore trusting live LLM answers"]
+        EdgeCases["Manual edge-case testing\nREADME 'Edge Case Profiles'\nhuman-authored adversarial profiles"]
+    end
+
+    subgraph OUTPUT["Output"]
+        Terminal["Terminal output\nranked recommendations\n+ RAG assistant answer"]
+    end
+
+    CSV --> Loader
+    Loader --> Scorer
+    Prefs --> Scorer
+    Scorer --> Terminal
+
+    Loader --> Retriever
+    Prefs --> Retriever
+    Question --> Retriever
+    Retriever --> Agent
+    Agent --> Terminal
+
+    Scorer -.checked by.-> Tests
+    Retriever -.checked by.-> Tests
+    Agent -.wrapped by.-> Guards
+    Guards -.writes to.-> Logs
+
+    Terminal -.reviewed by.-> DevReview
+    Tests -.run & read by.-> DevReview
+    Logs -.read by.-> DevReview
+    DevReview --> EdgeCases
+    EdgeCases -.feeds back into.-> Prefs
