@@ -1,6 +1,9 @@
 import csv
+import logging
 from typing import List, Dict, Tuple, Optional
 from dataclasses import dataclass
+
+logger = logging.getLogger(__name__)
 
 @dataclass
 class Song:
@@ -50,17 +53,38 @@ NUMERIC_FIELDS_FLOAT = ("energy", "valence", "danceability", "acousticness")
 NUMERIC_FIELDS_INT = ("id", "tempo_bpm")
 
 def load_songs(csv_path: str) -> List[Dict]:
-    """Load songs from a CSV file into a list of dicts with numeric fields converted."""
-    print(f"Loading songs from {csv_path}...")
+    """Load songs from a CSV file into a list of dicts with numeric fields converted.
+
+    Rows with missing/non-numeric fields are logged and skipped rather than
+    crashing the whole run, so one bad row in the catalog doesn't take down
+    the app.
+    """
+    logger.info("Loading songs from %s...", csv_path)
     songs: List[Dict] = []
-    with open(csv_path, newline="", encoding="utf-8") as f:
-        reader = csv.DictReader(f)
-        for row in reader:
-            for field in NUMERIC_FIELDS_INT:
-                row[field] = int(row[field])
-            for field in NUMERIC_FIELDS_FLOAT:
-                row[field] = float(row[field])
-            songs.append(row)
+    try:
+        with open(csv_path, newline="", encoding="utf-8") as f:
+            reader = csv.DictReader(f)
+            for row_num, row in enumerate(reader, start=2):  # header is row 1
+                try:
+                    for field in NUMERIC_FIELDS_INT:
+                        row[field] = int(row[field])
+                    for field in NUMERIC_FIELDS_FLOAT:
+                        row[field] = float(row[field])
+                except (KeyError, ValueError, TypeError) as exc:
+                    logger.warning("Skipping malformed row %d in %s: %s", row_num, csv_path, exc)
+                    continue
+                songs.append(row)
+    except FileNotFoundError:
+        logger.error("Song catalog not found at %s", csv_path)
+        raise FileNotFoundError(
+            f"Could not find song catalog at '{csv_path}'. "
+            "Run this script from the repository root, or check the path."
+        ) from None
+
+    if not songs:
+        logger.warning("No valid songs were loaded from %s", csv_path)
+    else:
+        logger.info("Loaded %d songs from %s", len(songs), csv_path)
     return songs
 
 def score_song(user_prefs: Dict, song: Dict) -> Tuple[float, List[str]]:
@@ -99,8 +123,16 @@ def score_song(user_prefs: Dict, song: Dict) -> Tuple[float, List[str]]:
 
 def recommend_songs(user_prefs: Dict, songs: List[Dict], k: int = 5) -> List[Tuple[Dict, float, str]]:
     """Score every song against user_prefs and return the top k, ranked highest score first."""
+    if not songs:
+        logger.warning("recommend_songs called with an empty song catalog")
+        return []
+    if k <= 0:
+        logger.warning("recommend_songs called with non-positive k=%d; returning no results", k)
+        return []
+
     scored = [(song, *score_song(user_prefs, song)) for song in songs]
     scored.sort(key=lambda entry: entry[1], reverse=True)
+    logger.info("Ranked %d songs, returning top %d", len(scored), min(k, len(scored)))
     return [
         (song, score, ", ".join(reasons))
         for song, score, reasons in scored[:k]
